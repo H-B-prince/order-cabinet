@@ -1,3 +1,4 @@
+import { parseStage } from '../domain/scenarios'
 import { STAGES } from '../domain/stages'
 import type { Stage } from '../domain/types'
 
@@ -14,7 +15,7 @@ export function DemoBar({ current, onSelect }: { current: Stage; onSelect: (stag
           className="demo__select"
           aria-label="Состояние заявки"
           value={current}
-          onChange={(e) => onSelect(e.target.value as Stage)}
+          onChange={(e) => onSelect(parseStage(e.target.value))}
         >
           {STAGES.map((s, i) => (
             <option key={s.id} value={s.id}>
