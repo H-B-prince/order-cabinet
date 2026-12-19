@@ -127,6 +127,8 @@ ol { padding: 0; list-style: none; }
 .is-done .steps__label { color: var(--text); }
 .is-current .steps__label { color: var(--text); font-weight: 600; }
 .steps__note { display: block; font-weight: 600; font-size: 13px; color: var(--attention); }
+.steps__note--muted { font-weight: 400; color: var(--muted); }
+.status__title:focus { outline: none; }
 
 .action { border-radius: 12px; padding: 16px 18px; background: var(--neutral-soft); }
 .action--required { background: var(--attention-soft); border: 1px solid var(--attention-line); }

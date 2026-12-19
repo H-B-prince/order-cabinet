@@ -39,6 +39,9 @@ export function StatusCard({ view, order, onConfirm }: { view: StatusView; order
                   {state === 'done' ? ' (пройдено)' : state === 'current' ? ' (сейчас)' : ' (впереди)'}
                 </span>
                 {state === 'current' && view.stepNote && <span className="steps__note">{view.stepNote}</span>}
+                {state === 'done' && stage.id === 'matching' && view.matchingNote && (
+                  <span className="steps__note steps__note--muted">{view.matchingNote}</span>
+                )}
               </span>
             </li>
           )

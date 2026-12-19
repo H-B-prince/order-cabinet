@@ -18,6 +18,8 @@ export interface StatusView {
   allDone: boolean
   /** Подпись под текущим шагом, когда он чего-то ждет. */
   stepNote: string | null
+  /** Подпись под пройденным шагом «Подбор товаров», если часть позиций ищем отдельно. */
+  matchingNote: string | null
   action: {
     required: boolean
     title: string
@@ -47,13 +49,29 @@ export interface StatusView {
 
 const positions = (n: number) => `${n} ${plural(n, ['позиция', 'позиции', 'позиций'])}`
 
-/** «Позиция №10 в заказ не входит, ее подбираем отдельно.» с учетом числа. */
-function separateNote(pending: OrderItem[]): string | null {
+/** В учебном счете написано: «отдельное начисление НДС не предусмотрено». В order.json поля про НДС нет. */
+const VAT_NOTE = 'НДС отдельно не начисляется'
+
+/**
+ * Тексты про позиции, которые не вошли в заказ. Каждый стоит на странице в одном месте:
+ * short под суммой, why в статусе предложения, shipped в статусе отгрузки, full в окне подтверждения.
+ */
+function separateNotes(pending: OrderItem[]) {
   if (pending.length === 0) return null
   const ids = pending.map((i) => `№${i.id}`).join(', ')
-  return pending.length === 1
-    ? `Позиция ${ids} в заказ не входит, ее подбираем отдельно.`
-    : `Позиции ${ids} в заказ не входят, их подбираем отдельно.`
+  const one = pending.length === 1
+  return {
+    short: one ? `Без позиции ${ids}: ее подбираем отдельно.` : `Без позиций ${ids}: их подбираем отдельно.`,
+    why: one
+      ? `Позицию ${ids} к этому моменту подобрать не удалось. Чтобы не задерживать остальное, ищем ее отдельно.`
+      : `Позиции ${ids} к этому моменту подобрать не удалось. Чтобы не задерживать остальное, ищем их отдельно.`,
+    shipped: one
+      ? `Позиция ${ids} в заказ не вошла, ее продолжаем подбирать отдельно.`
+      : `Позиции ${ids} в заказ не вошли, их продолжаем подбирать отдельно.`,
+    full: one
+      ? `Позиция ${ids} в заказ не входит, ее подбираем отдельно.`
+      : `Позиции ${ids} в заказ не входят, их подбираем отдельно.`,
+  }
 }
 
 export function buildStatusView({ stage, order }: OrderState): StatusView {
@@ -61,7 +79,7 @@ export function buildStatusView({ stage, order }: OrderState): StatusView {
   const sum = formatMoney(t.sumKopecks)
   const paid = order.paymentStatus === 'paid'
   const pending = order.items.filter((i) => !isPriced(i))
-  const separate = separateNote(pending)
+  const separate = separateNotes(pending)
   const step = stageIndex(stage)
   const name = STAGES[step].name
 
@@ -69,8 +87,10 @@ export function buildStatusView({ stage, order }: OrderState): StatusView {
     ? {
         label: stage === 'matching' ? 'Скачать предварительный счет' : 'Скачать счет',
         notes: [
-          `PDF · счет ${order.invoice.number} на ${positions(t.pricedCount)} · учебный, не для оплаты`,
-          ...(stage === 'matching' ? ['Если подберем оставшееся, выставим обновленный счет.'] : []),
+          `PDF · учебный счет ${order.invoice.number} на ${positions(t.pricedCount)}`,
+          ...(stage === 'matching'
+            ? ['В PDF написано «Итого к оплате», но до отправки предложения это предварительный расчет.']
+            : []),
           ...(paid ? ['Счет выставлен до оплаты, поэтому в нем указано «не оплачено».'] : []),
         ],
       }
@@ -83,15 +103,15 @@ export function buildStatusView({ stage, order }: OrderState): StatusView {
         ? {
             amount: sum,
             label: 'Предварительный итог',
-            scope: `по ${t.pricedCount} из ${t.totalCount} позиций`,
-            hint: `Еще в подборе: ${positions(t.pendingCount)}. В сумму ${t.pendingCount === 1 ? 'она пока не входит' : 'они пока не входят'}. Когда найдем товар, итог вырастет, и мы обновим счет.`,
+            scope: `по ${t.pricedCount} из ${t.totalCount} позиций · ${VAT_NOTE}`,
+            hint: `Еще в подборе: ${positions(t.pendingCount)}, в сумму ${t.pendingCount === 1 ? 'она' : 'они'} пока не ${t.pendingCount === 1 ? 'входит' : 'входят'}. Если найдем товар до отправки предложения, он войдет в предложение и итог вырастет. Если нет, отправим предложение на готовые позиции, а ${t.pendingCount === 1 ? 'эту' : 'остальные'} продолжим искать отдельно.`,
             preliminary: true,
           }
         : {
             amount: sum,
             label: stage === 'confirmed' ? 'К оплате' : paid ? 'Сумма заказа' : 'Сумма предложения',
-            scope: positions(t.pricedCount),
-            hint: separate,
+            scope: `${positions(t.pricedCount)} · ${VAT_NOTE}`,
+            hint: separate?.short ?? null,
             preliminary: false,
           }
 
@@ -116,9 +136,13 @@ export function buildStatusView({ stage, order }: OrderState): StatusView {
     currentStep: step,
     allDone: false,
     stepNote: null,
+    matchingNote:
+      separate && step > stageIndex('matching')
+        ? `${t.pricedCount} из ${t.totalCount}, ${pending.length} ищем отдельно`
+        : null,
     total,
     invoice,
-    confirm: { summary: `Вы подтверждаете заказ: ${positions(t.pricedCount)} на ${sum}.`, excluded: separate },
+    confirm: { summary: `Вы подтверждаете заказ: ${positions(t.pricedCount)} на ${sum}.`, excluded: separate?.full ?? null },
     pendingRow: afterOffer,
     itemsNote: null,
   }
@@ -153,7 +177,7 @@ export function buildStatusView({ stage, order }: OrderState): StatusView {
         title: `${name}: готово ${t.pricedCount} из ${t.totalCount}`,
         text: `По ${t.pricedCount} позициям уже есть предложение с ценой и сроком отгрузки. Еще в подборе: ${positions(t.pendingCount)}.`,
         action: nothingNeeded(
-          'Можно посмотреть подобранные товары и скачать предварительный счет. Оплачивать его пока не нужно: после окончания подбора сумма может измениться.',
+          'Можно посмотреть подобранные товары и скачать предварительный счет. Оплачивать его пока не нужно: до отправки предложения сумма может измениться.',
         ),
         payment: {
           label: 'Оплата пока не требуется',
@@ -168,13 +192,12 @@ export function buildStatusView({ stage, order }: OrderState): StatusView {
           shipping: 'Срок пока неизвестен',
           tone: 'attention',
         },
-        itemsNote: total.hint,
       }
     case 'offer_ready':
       return {
         ...common,
         title: name,
-        text: `Мы подготовили предложение: ${positions(t.pricedCount)} на ${sum}.${separate ? ` ${separate}` : ''}`,
+        text: `Мы подготовили предложение: ${positions(t.pricedCount)} на ${sum}.${separate ? ` ${separate.why}` : ''}`,
         stepNote: 'Ждем вашего решения',
         action: {
           required: true,
@@ -188,23 +211,21 @@ export function buildStatusView({ stage, order }: OrderState): StatusView {
           hint: 'Оплатить счет можно будет после подтверждения заказа.',
           tone: 'neutral',
         },
-        itemsNote: separate,
       }
     case 'confirmed':
       return {
         ...common,
         title: name,
-        text: `Вы подтвердили заказ: ${positions(t.pricedCount)} на ${sum}. Комплектацию начнем, как только поступит оплата.`,
+        text: `Вы подтвердили заказ на ${positions(t.pricedCount)}. Комплектацию начнем, как только поступит оплата.`,
         stepNote: 'Ждем оплату',
         action: {
           required: true,
           title: 'Оплатите счет',
-          text: `Счет ${order.invoice?.number ?? ''} на ${sum}. Сроки отгрузки отсчитываются со дня оплаты. Поступление денег мы отметим здесь сами, сообщать об оплате не нужно.`,
+          text: 'Сроки отгрузки отсчитываются со дня оплаты. Поступление денег мы отметим здесь сами, сообщать об оплате не нужно.',
           cta: 'invoice',
-          demoNote: 'Это прототип: счет учебный, банковских реквизитов в нем нет, платить по нему не нужно.',
+          demoNote: 'В прототипе счет учебный и без банковских реквизитов, поэтому оплатить его нельзя. В настоящем кабинете здесь был бы счет с реквизитами продавца.',
         },
-        payment: { label: 'Ожидает оплаты', hint: `${sum} по счету ${order.invoice?.number ?? ''}.`, tone: 'attention' },
-        itemsNote: separate,
+        payment: { label: 'Ожидает оплаты', hint: `По счету ${order.invoice?.number ?? ''}.`, tone: 'attention' },
       }
     case 'assembling':
       return {
@@ -214,24 +235,24 @@ export function buildStatusView({ stage, order }: OrderState): StatusView {
         action: nothingNeeded(`Когда заказ будет отгружен, напишем на ${order.payer.email}.`),
         payment: {
           label: 'Оплачено',
-          hint: `Получили ${sum}. Оплату отмечает компания, когда деньги приходят на счет.`,
+          hint: 'Оплату отмечает компания, когда деньги приходят на счет.',
           tone: 'success',
         },
-        itemsNote: separate,
       }
     case 'shipped':
       return {
         ...common,
         allDone: true,
         title: name,
-        text: `Отгружено: ${positions(t.pricedCount)}.`,
-        action: nothingNeeded('Счет остается на этой странице, его можно скачать в любой момент.'),
+        text: `Отгружены все ${positions(t.pricedCount)} этого заказа.${separate ? ` ${separate.shipped}` : ''}`,
+        action: nothingNeeded(
+          'Счет остается на этой странице. Закрывающих документов (УПД) в прототипе нет: в настоящем кабинете они появились бы здесь после отгрузки.',
+        ),
         payment: {
           label: 'Оплачено',
-          hint: `Получили ${sum}. Оплату отмечает компания, когда деньги приходят на счет.`,
+          hint: 'Оплату отмечает компания, когда деньги приходят на счет.',
           tone: 'success',
         },
-        itemsNote: separate,
       }
   }
 }

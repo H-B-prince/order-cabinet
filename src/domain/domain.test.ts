@@ -90,7 +90,7 @@ describe('состояния заявки', () => {
     expect(required).toEqual(['offer_ready', 'confirmed'])
   })
 
-  it('товары и сумма во всех состояниях после подбора те же, что в счете', () => {
+  it('товары и сумма после подбора не меняются: те же строки и 131 786 ₽, что в учебных данных', () => {
     for (const stage of ['offer_ready', 'confirmed', 'assembling', 'shipped'] as const) {
       const state = buildScenario(stage, base)
       expect(state.order.items).toEqual(base.items)
@@ -106,6 +106,20 @@ describe('состояния заявки', () => {
 
   it('заголовок статуса начинается с названия этапа из общего списка', () => {
     for (const s of STAGES) expect(view(s.id).title.startsWith(s.name)).toBe(true)
+  })
+
+  it('про неподобранную позицию на этапе подбора и после него сказано одно и то же', () => {
+    // На подборе не обещаем «обновим счет»: после предложения позицию ищем отдельно.
+    expect(view('matching').total.hint).toContain('продолжим искать отдельно')
+    expect(view('matching').total.hint).not.toContain('обновим счет')
+    expect(view('offer_ready').text).toContain('ищем ее отдельно')
+    expect(view('shipped').text).toContain('продолжаем подбирать отдельно')
+  })
+
+  it('у пройденного подбора в шкале есть подпись, пока позицию ищем отдельно', () => {
+    expect(view('matching').matchingNote).toBeNull()
+    expect(view('offer_ready').matchingNote).toBe('9 из 10, 1 ищем отдельно')
+    expect(view('shipped').matchingNote).toBe('9 из 10, 1 ищем отдельно')
   })
 
   it('учебные данные от переключения состояний не меняются', () => {
