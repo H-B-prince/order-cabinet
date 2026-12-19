@@ -15,9 +15,7 @@ export function ItemsTable({ state, view }: { state: OrderState; view: StatusVie
       <div className="items__head">
         <h2 id="items-title">Позиции заявки</h2>
         <p className="items__counts">
-          Подобрано {t.pricedCount} из {t.totalCount}
-          {t.pendingCount > 0 && <span className="badge badge--attention">в подборе: {t.pendingCount}</span>}
-          {t.notFoundCount > 0 && <span className="badge badge--neutral">не нашли: {t.notFoundCount}</span>}
+          {t.pricedCount === 0 ? `Всего ${t.totalCount}, подбор еще не начался` : `Подобрано ${t.pricedCount} из ${t.totalCount}`}
         </p>
       </div>
 
@@ -25,7 +23,8 @@ export function ItemsTable({ state, view }: { state: OrderState; view: StatusVie
         <thead>
           <tr>
             <th scope="col" className="col-num">№</th>
-            <th scope="col">Вы просили и что мы предлагаем</th>
+            <th scope="col">В вашей заявке</th>
+            <th scope="col">Предлагаем</th>
             <th scope="col" className="num">Кол-во</th>
             <th scope="col" className="num">Цена</th>
             <th scope="col" className="num">Сумма</th>
@@ -34,74 +33,56 @@ export function ItemsTable({ state, view }: { state: OrderState; view: StatusVie
         </thead>
         <tbody>
           {order.items.map((item) => (
-            <Row key={item.id} item={item} stage={stage} />
+            <Row key={item.id} item={item} stage={stage} pendingRow={view.pendingRow} />
           ))}
         </tbody>
-        <tfoot>
-          <tr>
-            <th scope="row" colSpan={4} className="table__total-label">
-              {view.total.label}
-              <span className="table__total-scope">{view.total.scope}</span>
-            </th>
-            <td className="num table__total" colSpan={2}>
-              {view.total.amount ?? 'Пока не рассчитана'}
-            </td>
-          </tr>
-        </tfoot>
+        {view.total.amount && (
+          <tfoot>
+            <tr>
+              <th scope="row" colSpan={5} className="table__total-label">
+                {view.total.label}
+                <span className="table__total-scope">{view.total.scope}</span>
+              </th>
+              <td className="num table__total" colSpan={2}>{view.total.amount}</td>
+            </tr>
+          </tfoot>
+        )}
       </table>
-      {view.total.hint && <p className="items__hint">{view.total.hint}</p>}
+      {view.itemsNote && <p className="items__hint">{view.itemsNote}</p>}
     </section>
   )
 }
 
-function Row({ item, stage }: { item: OrderItem; stage: Stage }) {
-  const priced = isPriced(item)
-  const shipping = shippingLabel(item, stage)
-  const rowClass = priced ? undefined : `row--${item.status}`
-  // Для строки без предложения в денежных ячейках стоит текст, а не 0 ₽ и не пустота.
-  const noPrice = item.status === 'pending' ? 'Появится после подбора' : 'Нет предложения'
-  const noSum = 'В итог не входит'
-
+function Row({ item, stage, pendingRow }: { item: OrderItem; stage: Stage; pendingRow: StatusView['pendingRow'] }) {
+  if (isPriced(item)) {
+    return (
+      <tr>
+        <td className="col-num" data-label="Позиция">{item.id}</td>
+        <td className="cell-name cell-name--client" data-label="В вашей заявке">{item.clientName}</td>
+        <td className="cell-name cell-name--supplier" data-label="Предлагаем">
+          {item.supplierName}
+          {item.supplierSku && <span className="sku">арт. {item.supplierSku}</span>}
+        </td>
+        <td className="num nowrap" data-label="Количество">{item.quantity} {item.unit}</td>
+        <td className="num nowrap" data-label="Цена за единицу">{formatMoney(item.unitPriceKopecks)}</td>
+        <td className="num nowrap strong" data-label="Сумма">{formatMoney(item.lineTotalKopecks)}</td>
+        <td className="cell-ship" data-label="Отгрузка">{shippingLabel(item, stage)}</td>
+      </tr>
+    )
+  }
+  // Строка без предложения: в денежных ячейках стоит текст или прочерк, но не 0 ₽.
   return (
-    <tr className={rowClass}>
+    <tr className={`row--pending row--${pendingRow.tone}`}>
       <td className="col-num" data-label="Позиция">{item.id}</td>
-      <td className="cell-names">
-        <div className="names">
-          <div className="names__line">
-            <span className="names__tag">В вашей заявке</span>
-            <span className="names__client">{item.clientName}</span>
-          </div>
-          <div className="names__line">
-            <span className="names__tag">{priced ? 'Предлагаем' : 'Предложение'}</span>
-            {priced ? (
-              <span className="names__supplier">
-                {item.supplierName}
-                {item.supplierSku && <span className="names__sku">арт. {item.supplierSku}</span>}
-              </span>
-            ) : item.status === 'pending' ? (
-              <span className="names__pending">
-                <span className="badge badge--attention">Подбираем</span>
-                Ищем товар у поставщиков. Цена и срок появятся, когда найдем.
-              </span>
-            ) : (
-              <span className="names__pending">
-                <span className="badge badge--neutral">Не нашли</span>
-                У поставщиков такого товара нет. В заказ позиция не вошла.
-              </span>
-            )}
-          </div>
-        </div>
+      <td className="cell-name cell-name--client" data-label="В вашей заявке">{item.clientName}</td>
+      <td className="cell-name" data-label="Предлагаем">
+        <span className={`badge badge--${pendingRow.tone}`}>{pendingRow.badge}</span>
+        <span className="pending-text">{pendingRow.text}</span>
       </td>
-      <td className="num nowrap" data-label="Количество">
-        {item.quantity} {item.unit}
-      </td>
-      <td className="num nowrap" data-label="Цена за единицу">
-        {priced ? formatMoney(item.unitPriceKopecks) : <span className="muted">{noPrice}</span>}
-      </td>
-      <td className="num nowrap strong" data-label="Сумма">
-        {priced ? formatMoney(item.lineTotalKopecks) : <span className="muted">{noSum}</span>}
-      </td>
-      <td data-label="Отгрузка">{shipping ?? <span className="muted">{item.status === 'pending' ? 'Срок пока неизвестен' : 'Не поставляется'}</span>}</td>
+      <td className="num nowrap" data-label="Количество">{item.quantity} {item.unit}</td>
+      <td className="num muted" data-label="Цена за единицу">{pendingRow.price}</td>
+      <td className="num muted" data-label="Сумма">{pendingRow.sum}</td>
+      <td className="cell-ship muted" data-label="Отгрузка">{pendingRow.shipping}</td>
     </tr>
   )
 }

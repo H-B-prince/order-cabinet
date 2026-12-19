@@ -1,5 +1,5 @@
-/** Статус строки заявки. matched и pending приходят из учебных данных, not_found добавлен в прототипе. */
-export type ItemStatus = 'matched' | 'pending' | 'not_found'
+/** Статус строки заявки, как в учебных данных: товар подобран или еще нет. */
+export type ItemStatus = 'matched' | 'pending'
 
 export interface OrderItem {
   id: number

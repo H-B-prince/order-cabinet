@@ -1,14 +1,16 @@
+import { describe, expect, it } from 'vitest'
 import orderJson from '../../public/data/order.json'
-import { describe as suite, expect, it } from 'vitest'
 import { formatMoney, plural } from './money'
-import { SCENARIOS, findScenario } from './scenarios'
-import { describe } from './status'
-import { calcTotals, findDataIssues } from './totals'
+import { buildScenario, parseStage } from './scenarios'
+import { STAGES } from './stages'
+import { buildStatusView } from './status'
+import { calcTotals, findDataIssues, isPriced } from './totals'
 import type { Order } from './types'
 
 const base = orderJson as unknown as Order
+const view = (stage: Parameters<typeof buildScenario>[0]) => buildStatusView(buildScenario(stage, base))
 
-suite('учебные данные', () => {
+describe('учебные данные', () => {
   it('сумма строк равна итогу 131 786 ₽', () => {
     expect(calcTotals(base).sumKopecks).toBe(13178600)
     expect(findDataIssues(base)).toEqual([])
@@ -20,7 +22,34 @@ suite('учебные данные', () => {
   })
 })
 
-suite('деньги и склонения', () => {
+describe('сверка данных', () => {
+  const broken = (patch: object): Order => ({
+    ...base,
+    items: base.items.map((item) => (item.id === 1 ? { ...item, ...patch } : item)),
+  })
+
+  it('подобранная позиция без цены считается ошибкой и не попадает в сумму молча', () => {
+    const order = broken({ unitPriceKopecks: null })
+    expect(isPriced(order.items[0])).toBe(false)
+    expect(findDataIssues(order)).toContain('Позиция 1: товар подобран, но нет названия, цены или суммы')
+  })
+
+  it('подобранная позиция без названия товара не считается оцененной', () => {
+    expect(isPriced(broken({ supplierName: null }).items[0])).toBe(false)
+  })
+
+  it('замечает, что цена на количество не дает сумму строки', () => {
+    expect(findDataIssues(broken({ lineTotalKopecks: 1 }))).toContain(
+      'Позиция 1: цена × количество не равна сумме строки',
+    )
+  })
+
+  it('замечает, что итог заявки не равен сумме строк', () => {
+    expect(findDataIssues({ ...base, totalKopecks: 100 })).toEqual(['Сумма строк не совпадает с итогом заявки'])
+  })
+})
+
+describe('деньги и склонения', () => {
   it('форматирует копейки в рубли', () => {
     expect(formatMoney(13178600)).toBe('131\u00A0786\u00A0₽')
     expect(formatMoney(90550)).toBe('905,5\u00A0₽')
@@ -34,34 +63,54 @@ suite('деньги и склонения', () => {
   })
 })
 
-suite('состояния заявки', () => {
-  it('неизвестное состояние заменяется учебным', () => {
-    expect(findScenario('nope').id).toBe('matching')
+describe('состояния заявки', () => {
+  it('неизвестное состояние в адресе заменяется учебным', () => {
+    expect(parseStage('nope')).toBe('matching')
+    expect(parseStage('')).toBe('matching')
+    expect(parseStage('shipped')).toBe('shipped')
   })
 
   it('пока идет подбор, итог предварительный и действий не требуется', () => {
-    const view = describe(findScenario('matching').build(base))
-    expect(view.total.preliminary).toBe(true)
-    expect(view.total.amount).toBe('131\u00A0786\u00A0₽')
-    expect(view.action.required).toBe(false)
+    const v = view('matching')
+    expect(v.total.preliminary).toBe(true)
+    expect(v.total.amount).toBe('131\u00A0786\u00A0₽')
+    expect(v.action.required).toBe(false)
   })
 
-  it('в принятой заявке нет ни суммы, ни счета', () => {
-    const view = describe(findScenario('received').build(base))
-    expect(view.total.amount).toBeNull()
-    expect(view.invoice).toBeNull()
+  it('в принятой заявке нет ни суммы, ни счета, ни цен в строках', () => {
+    const state = buildScenario('received', base)
+    const v = buildStatusView(state)
+    expect(v.total.amount).toBeNull()
+    expect(v.invoice).toBeNull()
+    expect(state.order.items.some(isPriced)).toBe(false)
   })
 
   it('действие покупателя нужно только на подтверждении и на оплате', () => {
-    const required = SCENARIOS.filter((s) => describe(s.build(base)).action.required).map((s) => s.id)
+    const required = STAGES.filter((s) => view(s.id).action.required).map((s) => s.id)
     expect(required).toEqual(['offer_ready', 'confirmed'])
   })
 
-  it('после подбора сумма не меняется и совпадает со счетом', () => {
-    for (const id of ['offer_ready', 'confirmed', 'assembling', 'shipped']) {
-      const state = findScenario(id).build(base)
+  it('товары и сумма во всех состояниях после подбора те же, что в счете', () => {
+    for (const stage of ['offer_ready', 'confirmed', 'assembling', 'shipped'] as const) {
+      const state = buildScenario(stage, base)
+      expect(state.order.items).toEqual(base.items)
       expect(calcTotals(state.order).sumKopecks).toBe(13178600)
-      expect(describe(state).total.preliminary).toBe(false)
+      expect(buildStatusView(state).total.preliminary).toBe(false)
     }
+  })
+
+  it('оплачено только на комплектации и после отгрузки', () => {
+    const paid = STAGES.filter((s) => buildScenario(s.id, base).order.paymentStatus === 'paid').map((s) => s.id)
+    expect(paid).toEqual(['assembling', 'shipped'])
+  })
+
+  it('заголовок статуса начинается с названия этапа из общего списка', () => {
+    for (const s of STAGES) expect(view(s.id).title.startsWith(s.name)).toBe(true)
+  })
+
+  it('учебные данные от переключения состояний не меняются', () => {
+    const before = JSON.stringify(base)
+    STAGES.forEach((s) => buildScenario(s.id, base))
+    expect(JSON.stringify(base)).toBe(before)
   })
 })

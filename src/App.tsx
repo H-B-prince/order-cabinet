@@ -6,8 +6,9 @@ import { PayerCard } from './components/PayerCard'
 import { StatusCard } from './components/StatusCard'
 import { SummaryCard } from './components/SummaryCard'
 import { plural } from './domain/money'
-import { findScenario } from './domain/scenarios'
-import { describe } from './domain/status'
+import { buildScenario } from './domain/scenarios'
+import { buildStatusView } from './domain/status'
+import { findDataIssues } from './domain/totals'
 import type { Order, OrderState } from './domain/types'
 import { useScenario } from './useScenario'
 
@@ -15,24 +16,32 @@ type Load = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: '
 
 export default function App() {
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
-  const [scenarioId, selectScenario] = useScenario()
+  const [stage, selectStage] = useScenario()
 
   useEffect(() => {
     loadOrder()
-      .then((order) => setLoad({ kind: 'ready', order }))
+      .then((order) => {
+        // Если суммы в данных не сходятся, лучше не показать заявку вовсе, чем показать неверный итог.
+        const issues = findDataIssues(order)
+        setLoad(
+          issues.length > 0
+            ? { kind: 'error', message: `Данные заявки не сходятся (${issues.join('; ')})` }
+            : { kind: 'ready', order },
+        )
+      })
       .catch((e: unknown) =>
         setLoad({ kind: 'error', message: e instanceof Error ? e.message : 'Неизвестная ошибка' }),
       )
   }, [])
 
   const state = useMemo(
-    () => (load.kind === 'ready' ? findScenario(scenarioId).build(load.order) : null),
-    [load, scenarioId],
+    () => (load.kind === 'ready' ? buildScenario(stage, load.order) : null),
+    [load, stage],
   )
 
   return (
     <>
-      <DemoBar current={scenarioId} onSelect={selectScenario} />
+      <DemoBar current={stage} onSelect={selectStage} />
       <header className="topbar">
         <div className="container topbar__inner">
           <span className="brand">
@@ -47,14 +56,14 @@ export default function App() {
         {load.kind === 'loading' && <p className="placeholder">Загружаем заявку…</p>}
         {load.kind === 'error' && (
           <p className="placeholder placeholder--error" role="alert">
-            {load.message}. Обновите страницу.
+            {load.message}. Обновите страницу или напишите менеджеру.
           </p>
         )}
         {state && (
           <Page
             state={state}
             onConfirm={() => {
-              selectScenario('confirmed')
+              selectStage('confirmed')
               window.scrollTo({ top: 0, behavior: 'smooth' })
             }}
           />
@@ -69,28 +78,30 @@ export default function App() {
 }
 
 function Page({ state, onConfirm }: { state: OrderState; onConfirm: () => void }) {
-  const view = describe(state)
+  const view = buildStatusView(state)
   const { order } = state
+  const count = order.items.length
   return (
     <>
       <div className="page-head">
         <h1>Заявка №{order.number}</h1>
         <p className="page-head__sub">
-          {order.payer.name} · в заявке {order.items.length} {plural(order.items.length, ['позиция', 'позиции', 'позиций'])}
+          {order.payer.name} · в заявке {count} {plural(count, ['позиция', 'позиции', 'позиций'])}
         </p>
       </div>
       <div className="layout">
         <div className="layout__status">
-          <StatusCard view={view} order={order} onConfirm={onConfirm} />
+          {/* key сбрасывает раскрытые подсказки при смене состояния */}
+          <StatusCard key={state.stage} view={view} order={order} onConfirm={onConfirm} />
         </div>
         <div className="layout__summary">
           <SummaryCard view={view} order={order} />
         </div>
-        <div className="layout__payer">
-          <PayerCard payer={order.payer} orderNumber={order.number} />
-        </div>
         <div className="layout__items">
           <ItemsTable state={state} view={view} />
+        </div>
+        <div className="layout__payer">
+          <PayerCard payer={order.payer} orderNumber={order.number} />
         </div>
       </div>
     </>

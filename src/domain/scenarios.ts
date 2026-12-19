@@ -1,16 +1,21 @@
-import type { Order, OrderItem, OrderState, Stage } from './types'
+import { STAGES } from './stages'
+import type { Order, OrderItem, OrderState, PaymentStatus, Stage } from './types'
 
 /**
  * Демо-состояния заявки. В учебных данных заявка есть только в одном состоянии
- * (идет подбор, 9 из 10), остальные получаем из нее же, чтобы показать,
- * как меняется интерфейс. Цены и товары при этом не выдумываются:
- * меняются только этап, статус оплаты и статус десятой позиции.
+ * (идет подбор, 9 из 10). Остальные получаем из нее же, меняя этап и статус оплаты.
+ * Товары, цены и статус десятой позиции остаются как в данных, поэтому экран
+ * в любом состоянии совпадает с учебным PDF-счетом. Исключение одно: на этапе
+ * «Заявка принята» предложений еще нет, и они из строк убраны.
  */
-export interface Scenario {
-  id: Stage
-  /** Короткое имя для переключателя. */
-  label: string
-  build: (base: Order) => OrderState
+
+const PAYMENT: Record<Stage, PaymentStatus> = {
+  received: 'unpaid',
+  matching: 'unpaid',
+  offer_ready: 'unpaid',
+  confirmed: 'unpaid',
+  assembling: 'paid',
+  shipped: 'paid',
 }
 
 function withoutOffer(item: OrderItem): OrderItem {
@@ -25,22 +30,10 @@ function withoutOffer(item: OrderItem): OrderItem {
   }
 }
 
-/** Подбор закончен: все, что так и не подобрали, помечаем «не нашли». */
-function closeMatching(base: Order): Order {
-  return {
-    ...base,
-    items: base.items.map((item) =>
-      item.status === 'pending' ? { ...item, status: 'not_found' } : item,
-    ),
-  }
-}
-
-export const SCENARIOS: Scenario[] = [
-  {
-    id: 'received',
-    label: 'Принята',
-    build: (base) => ({
-      stage: 'received',
+export function buildScenario(stage: Stage, base: Order): OrderState {
+  if (stage === 'received') {
+    return {
+      stage,
       order: {
         ...base,
         processedCount: 0,
@@ -48,48 +41,15 @@ export const SCENARIOS: Scenario[] = [
         invoice: null,
         items: base.items.map(withoutOffer),
       },
-    }),
-  },
-  {
-    id: 'matching',
-    label: 'Идет подбор',
-    // Учебные данные без изменений.
-    build: (base) => ({ stage: 'matching', order: base }),
-  },
-  {
-    id: 'offer_ready',
-    label: 'Предложение готово',
-    build: (base) => ({ stage: 'offer_ready', order: closeMatching(base) }),
-  },
-  {
-    id: 'confirmed',
-    label: 'Ждет оплаты',
-    build: (base) => ({ stage: 'confirmed', order: closeMatching(base) }),
-  },
-  {
-    id: 'assembling',
-    label: 'Комплектуется',
-    build: (base) => ({
-      stage: 'assembling',
-      order: { ...closeMatching(base), paymentStatus: 'paid' },
-    }),
-  },
-  {
-    id: 'shipped',
-    label: 'Отгружен',
-    build: (base) => ({
-      stage: 'shipped',
-      order: { ...closeMatching(base), paymentStatus: 'paid' },
-    }),
-  },
-]
+    }
+  }
+  return { stage, order: { ...base, paymentStatus: PAYMENT[stage] } }
+}
 
 /** Состояние, которое соответствует учебным данным как есть. */
-export const DEFAULT_SCENARIO: Stage = 'matching'
+export const DEFAULT_STAGE: Stage = 'matching'
 
-export function findScenario(id: string | null | undefined): Scenario {
-  return (
-    SCENARIOS.find((s) => s.id === id) ??
-    SCENARIOS.find((s) => s.id === DEFAULT_SCENARIO)!
-  )
+/** Этап из адреса страницы. Неизвестное значение заменяется учебным состоянием. */
+export function parseStage(value: string | null | undefined): Stage {
+  return STAGES.find((s) => s.id === value)?.id ?? DEFAULT_STAGE
 }

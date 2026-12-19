@@ -5,9 +5,11 @@ import { InvoiceButton } from './InvoiceButton'
 /** Деньги: итог, статус оплаты и счет. Отдельно от статуса обработки. */
 export function SummaryCard({ view, order }: { view: StatusView; order: Order }) {
   const { total, payment } = view
+  // Если кнопка счета уже стоит в блоке действия, здесь она второстепенная.
+  const primary = view.action.cta === null
   return (
     <section className="card summary" aria-label="Сумма и оплата">
-      <p className="eyebrow">{total.label}</p>
+      <p className="label">{total.label}</p>
       {total.amount ? (
         <p className="summary__amount">
           {total.amount}
@@ -25,14 +27,18 @@ export function SummaryCard({ view, order }: { view: StatusView; order: Order })
       </div>
       <p className="summary__hint">{payment.hint}</p>
 
-      {order.invoice && view.invoice ? (
-        <div className="summary__invoice">
-          <InvoiceButton invoice={order.invoice} label={view.invoice.label} primary={view.action.cta !== 'invoice' && view.action.cta !== 'confirm'} />
-          <p className="summary__caption">{view.invoice.caption}</p>
-        </div>
-      ) : (
-        <p className="summary__caption summary__invoice">Счет появится здесь, когда подберем товары.</p>
-      )}
+      <div className="summary__invoice">
+        {order.invoice && view.invoice ? (
+          <>
+            <InvoiceButton invoice={order.invoice} label={view.invoice.label} primary={primary} />
+            {view.invoice.notes.map((note) => (
+              <p key={note} className="summary__caption">{note}</p>
+            ))}
+          </>
+        ) : (
+          <p className="summary__caption">Счет появится здесь, когда подберем товары.</p>
+        )}
+      </div>
     </section>
   )
 }
