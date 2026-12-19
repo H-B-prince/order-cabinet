@@ -13,7 +13,8 @@ export function StatusCard({ view, order, onConfirm }: { view: StatusView; order
   return (
     <section className="card status" aria-labelledby="status-title">
       <p className="label">Статус заявки</p>
-      <h2 id="status-title" className="status__title">{view.title}</h2>
+      {/* tabIndex нужен, чтобы после подтверждения заказа перевести сюда фокус */}
+      <h2 id="status-title" className="status__title" tabIndex={-1}>{view.title}</h2>
       <p className="status__text">{view.text}</p>
       {/* На телефоне блок с суммой стоит ниже первого экрана, поэтому главное о деньгах повторено здесь */}
       {view.total.amount && (

@@ -64,7 +64,11 @@ export default function App() {
             state={state}
             onConfirm={() => {
               selectStage('confirmed')
-              window.scrollTo({ top: 0, behavior: 'smooth' })
+              const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+              window.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' })
+              // Карточка статуса перерисовывается, фокус иначе остался бы на закрытом окне.
+              // Переводим его на новый заголовок, чтобы экранный диктор прочитал результат.
+              requestAnimationFrame(() => document.getElementById('status-title')?.focus({ preventScroll: true }))
             }}
           />
         )}
