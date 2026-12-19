@@ -52,7 +52,7 @@ describe('сверка данных', () => {
 describe('деньги и склонения', () => {
   it('форматирует копейки в рубли', () => {
     expect(formatMoney(13178600)).toBe('131\u00A0786\u00A0₽')
-    expect(formatMoney(90550)).toBe('905,5\u00A0₽')
+    expect(formatMoney(90550)).toBe('905,50\u00A0₽')
   })
 
   it('склоняет слова', () => {

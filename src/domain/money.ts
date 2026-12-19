@@ -1,11 +1,10 @@
-const rubles = new Intl.NumberFormat('ru-RU', {
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-})
+const whole = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
+const withKopecks = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-/** 13178600 -> «131 786 ₽», 90550 -> «905,5 ₽». Копейки показываем, только если они есть. */
+/** 13178600 -> «131 786 ₽», 90550 -> «905,50 ₽». Копейки показываем, только если они есть, и всегда двумя знаками. */
 export function formatMoney(kopecks: number): string {
-  return `${rubles.format(kopecks / 100)}\u00A0₽`
+  const format = kopecks % 100 === 0 ? whole : withKopecks
+  return `${format.format(kopecks / 100)}\u00A0₽`
 }
 
 /** Русское склонение: plural(9, ['позиция', 'позиции', 'позиций']). */
